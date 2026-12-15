@@ -1,3 +1,10 @@
+# ==============================================================================
+# Pacific Water dominance index, front position and regimes (Table 3)
+# pw_regime_calc()
+# ==============================================================================
+
+## 2.11 Pacific Water regime classification (Table 3) -------------------------
+
 #' Calculate Zonal Pacific Water Indices with a 6-Tier Regime Classification
 #'
 #' Analyses the spatiotemporal distribution of Pacific Water (PW) in the North
@@ -52,19 +59,19 @@ pw_regime_calc <- function(data,
                            front_detection_thr = 0.40,
                            western_limit       = -74,
                            surface_only        = FALSE) {
-  
+
   # ── Thresholds ──────────────────────────────────────────────────────────────
   THRES_COLLAPSE   <- 0.05
   THRES_RETRACTION <- 0.25
   THRES_EXTENSION  <- 0.40
   THRES_SATURATION <- 0.60
-  
+
   # ── Optional surface/halocline filter ───────────────────────────────────────
   if (surface_only) {
     data <- data %>%
       filter(classification %in% c("UHW", "PMW") | Depth <= 50)
   }
-  
+
   data %>%
     filter(!is.na(fPW)) %>%                     # NA-safe for both indices
     group_by(year) %>%
@@ -72,10 +79,10 @@ pw_regime_calc <- function(data,
       n_unique_stations = n_distinct(Station_Cluster),
       Missed_West = min(decimalLongitude, na.rm = TRUE) > -76.0,
       Missed_East = max(decimalLongitude, na.rm = TRUE) < -73.0,
-      
+
       # Sample-based dominance: fraction of PW-dominated samples
       Dominance_Index = mean(fPW >= fPW_cutoff),
-      
+
       # Leading edge: easternmost longitude with detectable PW
       Front_Lon = {
         lon_front <- decimalLongitude[fPW >= front_detection_thr &
@@ -110,13 +117,3 @@ pw_regime_calc <- function(data,
       )
     )
 }
-
-# ── Call with explicit thresholds ─────────────────────────────────────────────
-# pw_regimes <- pw_regime_calc(
-#   pw_regime_df,
-#   min_stations        = 6,
-#   fPW_cutoff          = 0.50,
-#   front_detection_thr = 0.40,
-#   western_limit       = -74,
-#   surface_only        = FALSE
-# )

@@ -1,29 +1,9 @@
-# ══════════════════════════════════════════════════════════════════════════════
-# NORTH WATER POLYNYA (NOW) TRANSECT DATA PROCESSING AND STATION CLUSTERING
-# ══════════════════════════════════════════════════════════════════════════════
-#
-# Comprehensive data processing pipeline for the North Water Polynya (NOW) transect
-# analysis covering multi-decadal hydrographic and biogeochemical observations
-# from ArcticNet expeditions (2005-2023).
-#
-# This script performs:
-# 1. Multi-year nutrient database loading and standardization
-# 2. Geographic filtering for NOW transect extraction
-# 3. Hierarchical station clustering for spatial consistency
-# 4. Water mass classification using σ₀-spicity methodology
-# 5. Validation and visualization of results
-#
-# Author: Nicolas Schiffrine
-# Institution: Takuvik Joint International Laboratory, Université Laval
-# Associated manuscript: "The North Water Polynya in Transition: Multi-Decadal
-#                        Changes of Hydrographic and Nutrient Dynamics"
-# ══════════════════════════════════════════════════════════════════════════════
-
-# Environment initialization -----------------------------------------------
-rm(list = ls()) # Clear workspace for reproducible analysis
-
-# Set working directory for nutrient database access
-setwd(dir = "/Users/nicolas/Library/CloudStorage/OneDrive-UniversitéLaval/")
+# ==============================================================================
+# Step 1. Data processing
+# Loads the bottle data, extracts the transect, clusters stations, computes
+# TEOS-10 variables, classifies water masses and derives nutrient tracers.
+# Output object: NOW (one row per sample, 2005-2023).
+# ==============================================================================
 
 # ══════════════════════════════════════════════════════════════════════════════
 # CONFIGURATION AND PARAMETERS
@@ -43,20 +23,6 @@ NOW_BOUNDS <- list(
   longitude = c(-80, -65), # Western to Eastern extent (degrees West)
   latitude = c(76.2, 76.5) # Southern to Northern extent (degrees North)
 )
-
-# ══════════════════════════════════════════════════════════════════════════════
-# EXTERNAL FUNCTION LOADING
-# ══════════════════════════════════════════════════════════════════════════════
-
-# Source specialized functions for oceanographic analysis
-source("DataBase_Nut/20260209/20260209_Package.R") # σ₀-spicity water mass classification
-source("DataBase_Nut/20260209/20260209_DataLoading.R") # σ₀-spicity water mass classification
-source("DataBase_Nut/20260209/20260209_Extract_Transect.R") # σ₀-spicity water mass classification
-source("DataBase_Nut/20260209/20260209_ClusterStation.R") # σ₀-spicity water mass classification
-source("DataBase_Nut/20260209/20260209_sw_pspi.r") # Seawater spicity calculations
-source("DataBase_Nut/20260209/20260209_WaterMass_Classif.R") # σ₀-spicity water mass classification
-source("DataBase_Nut/20260209/20260209_PacificWater.R") # σ₀-spicity water mass classification
-source("DataBase_Nut/20260209/20260209_ratio_calc.R")
 
 # ══════════════════════════════════════════════════════════════════════════════
 # DATA LOADING AND PREPROCESSING
@@ -119,7 +85,7 @@ ref_coords <- list(
 wm_ref <- create_endmembers(
   reference_lon = ref_coords$longitude,
   reference_lat = ref_coords$latitude
-) %>% 
+) %>%
   filter(!watermass %in% "CBAW")
 
 cat("Water mass endmembers created:\n")
@@ -134,35 +100,35 @@ now_hydro <-
   mutate(
     # 1. Sea pressure (dbar) from depth (m); z is negative downward in TEOS-10
     Pressure = gsw_p_from_z(z = -Depth, latitude = decimalLatitude),
-    
+
     # 2. Practical Salinity (SP, PSS-78, unitless) -> Absolute Salinity (SA, g kg-1)
     #    Station coordinates are used because the Absolute Salinity Anomaly (δSA) varies spatially
     SA = gsw_SA_from_SP(
       SP = Salinity, p = Pressure,
       longitude = decimalLongitude, latitude = decimalLatitude
     ),
-    
+
     # 3. In-situ temperature (t, ITS-90, °C) -> Conservative Temperature (CT, °C)
     CT = gsw_CT_from_t(SA = SA, t = Temperature, p = Pressure),
-    
+
     # 4. Potential temperature referenced to 0 dbar (θ, °C)
     #    Needed for the O2 solubility function (step 7)
     pt = gsw_pt_from_CT(SA = SA, CT = CT),
-    
+
     # 5. Potential density anomaly referenced to 0 dbar (σ0 = ρ(SA, CT, 0) - 1000, kg m-3)
     sigma0 = gsw_sigma0(SA = SA, CT = CT),
-    
+
     # 6. In-situ density (kg m-3 / 1000 = kg L-1); includes pressure compression
     rho = gsw_rho(SA = SA, CT = CT, p = Pressure) / 1000,
-    
+
     # 7. Potential spicity referenced to 0 dbar (π0, kg m-3)
     #    Computed from the same SA and CT as sigma0, so it is orthogonal to σ0 isopycnals
     spicity = gsw_pspi(SA = SA, CT = CT, pr = 0),
-    
+
     # 8. O2 solubility at 1 atm (µmol kg-1; Garcia & Gordon, 1992)
     #    Requires Practical Salinity and potential temperature
     # oxsat = gsw_O2sol_SP_pt(SP = Salinity, pt = pt),
-    
+
     # 9. Apparent Oxygen Utilisation (AOU = O2,sat - O2,obs, µmol kg-1)
     #    Oxconc must already be in µmol kg-1
     # aou = oxsat - Oxconc
@@ -185,13 +151,15 @@ stopifnot(!anyNA(now_hydro[, c("SA", "CT", "sigma0", "spicity")]))
 # RUN ANALYSIS
 # ──────────────────────────────────────────────────────────────────────────────
 
-# source("DataBase_Nut/20260209/20260209_WaterMass_Sensitivity.R")     # σ₀-spicity water mass classification
-# 
-# wm_sensitivity_data <- now_hydro %>%
-#   select(contains("sigma"), contains("spic"), contains("density"))
-# 
-# sensitivity_results <- test_parameter_grid(data = wm_sensitivity_data, endmembers = wm_ref)
-# performance_metrics <- calculate_performance_metrics(grid_results = sensitivity_results)
+# Optional: sensitivity of the classification to `threshold` and `comparable_ratio`
+# (slow; not needed to reproduce the figures). Set RUN_WM_SENSITIVITY <- TRUE in Part 1.
+if (RUN_WM_SENSITIVITY) {
+  wm_sensitivity_data <- now_hydro %>%
+    select(contains("sigma"), contains("spic"), contains("density"))
+
+  sensitivity_results <- test_parameter_grid(data = wm_sensitivity_data, endmembers = wm_ref)
+  performance_metrics <- calculate_performance_metrics(grid_results = sensitivity_results)
+}
 
 # Apply optimized classification to NOW dataset
 now_wm <- classify_watermass(
@@ -219,7 +187,7 @@ NOW <-
   mutate(
       across(any_of(nut_vars), ~ .x, .names = "{.col}_L"),
       across(any_of(nut_vars), ~ .x  / rho),
-      
+
     # >>> “N*” after Gruber & Sarmiento.
     Nstar = 0.87 * (Nitrate - 16 * Phosphate + 2.9),
 
@@ -251,7 +219,7 @@ NOW <-
 
     # >>> Salinity-dependent POs* tracer for Arctic waters
     POs_star = POs_star(phosphate = Phosphate, oxygen = Oxconc, salinity = Salinity),
-    classification = factor(classification, c("PMW", "UHW", "BBPW", "SPMW", #"CBAW", 
+    classification = factor(classification, c("PMW", "UHW", "BBPW", "SPMW", #"CBAW",
                                               "Mixed")),
 
     # >>> Station (cluster) order west → east.
@@ -266,3 +234,4 @@ NOW <-
   # ) %>%
   filter(!year %in% c(1997, 1998, 1999, 2007, 2008))
 
+# Note: the filter above removes 1997-1999 and 2007-2008 from the analysed dataset.
